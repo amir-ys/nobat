@@ -1,56 +1,41 @@
-version: "3.8"
-
+# Local development only. The default credentials below are throwaway
+# development values; production uses docker-compose.prod.yml with real
+# secrets supplied through the environment.
 services:
   db:
-    image: focker.ir/postgres:15.13-bullseye
-    restart: always
+    image: postgres:15
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: myuser
-      POSTGRES_PASSWORD: mypassword
-      POSTGRES_DB: mydb
+      POSTGRES_USER: ${POSTGRES_USER:-nobat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nobat-dev-password}
+      POSTGRES_DB: ${POSTGRES_DB:-nobat}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   app:
     build:
       context: .
       dockerfile: dev.Dockerfile
-    container_name: fastapi-app
+    container_name: nobat-app
     ports:
       - "8001:80"
     volumes:
       - .:/app
     restart: unless-stopped
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      KAFKA_BOOTSTRAP_SERVERS: broker-f:9092
-
-  kafka-ui-f:
-    container_name: kafka-ui-f
-    image: focker.ir/provectuslabs/kafka-ui:latest
-    ports:
-      - 8080:8080
-    depends_on:
-      - broker-f
-    environment:
-      KAFKA_CLUSTERS_0_NAME: local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: broker-f:9092
-      KAFKA_CLUSTERS_0_PROPERTIES_SECURITY_PROTOCOL: PLAINTEXT
-
-  broker-f:
-    image: focker.ir/bitnami/kafka:latest
-    container_name: broker-f
-    environment:
-      KAFKA_CFG_NODE_ID: 0
-      KAFKA_CFG_PROCESS_ROLES: controller,broker
-      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 0@broker:9093
-      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nobat}:${POSTGRES_PASSWORD:-nobat-dev-password}@db:5432/${POSTGRES_DB:-nobat}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key}
+      AUTO_CREATE_TABLES: "true"
 
 volumes:
   pgdata:

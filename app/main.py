@@ -1,77 +1,61 @@
+"""Nobat appointment API entry point.
+
+Run locally with::
+
+    uv run fastapi dev app/main.py
+
+or in production (after ``alembic upgrade head``)::
+
+    AUTO_CREATE_TABLES=false uv run fastapi run app/main.py --port 80
+"""
+
+from __future__ import annotations
+
+import os
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
 
-from fastapi import FastAPI, Path, Depends
-from fastapi.params import Query
-from pydantic import BaseModel, AfterValidator, Field, HttpUrl, validate_email
+from fastapi import FastAPI
 
-from database import create_db_and_tables
-from enum import Enum
+from app.database import init_db, make_engine
+from app.routes import appointments, catalog
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    create_db_and_tables()
-    yield
-
-
-app = FastAPI(lifespan=lifespan, debug=True)
-
-
-@app.get("/ping")
-async def root():
-    return {"message": "pong"}
-
-
-class PathC(str, Enum):
-    Ali = "Ali"
-    Amiri = "Amiri"
-
-
-@app.get('/test/{path}')
-async def test(path: PathC,
-               a: Annotated[list[str] | None, Query(min_length=3, max_length=20, alias="pg", deprecated=True)] = ["for",
-                                                                                                                  "bar"]):
-    return {
-        "path": path,
-        "a": a,
+def _auto_create_tables() -> bool:
+    return os.getenv("AUTO_CREATE_TABLES", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
     }
 
 
-def is_exist(a: str):
-    if a == 'a':
-        return True
-    if a == 'b':
-        return True
-    return False
+def create_app(database_url: str | None = None) -> FastAPI:
+    engine = make_engine(database_url)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if _auto_create_tables():
+            init_db(engine)
+        yield
+
+    app = FastAPI(
+        title="Nobat",
+        description="General appointment booking API",
+        version="0.2.0",
+        lifespan=lifespan,
+    )
+    app.state.engine = engine
+
+    @app.get("/health", tags=["health"])
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/ping", tags=["health"])
+    def ping() -> dict[str, str]:
+        return {"message": "pong"}
+
+    app.include_router(catalog.router)
+    app.include_router(appointments.router)
+    return app
 
 
-@app.get('/test/2/{path}')
-async def test(path: PathC, a: Annotated[str | None, AfterValidator(is_exist)]):
-    return {
-        "path": path,
-        "a": a,
-    }
-
-
-class Image(BaseModel):
-    id: int
-    title: str
-
-class Item(BaseModel):
-    id : int
-    url : HttpUrl
-    title: str
-    des: str | None = None
-    image: list[Image]
-
-async def common_parameters(q: str | None = None, skip: int = 0, limit: int = 100):
-    return {"q": q, "skip": skip, "limit": limit}
-
-@app.post('/item' , dependencies=[Depends(common_parameters)])
-async def item(i : common_parameters):
-    return {
-        "path": i
-    }
-
-
+app = create_app()
