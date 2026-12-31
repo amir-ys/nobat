@@ -6,15 +6,15 @@ Create Date: 2026-12-31
 
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0001_initial"
-down_revision: Union[str, Sequence[str], None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -69,9 +69,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["provider_id"], ["providers.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_working_hours_provider_id", "working_hours", ["provider_id"]
-    )
+    op.create_index("ix_working_hours_provider_id", "working_hours", ["provider_id"])
     op.create_index("ix_working_hours_weekday", "working_hours", ["weekday"])
 
     op.create_table(
@@ -101,13 +99,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["service_id"], ["services.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_appointments_provider_id", "appointments", ["provider_id"]
-    )
+    op.create_index("ix_appointments_provider_id", "appointments", ["provider_id"])
     op.create_index("ix_appointments_service_id", "appointments", ["service_id"])
-    op.create_index(
-        "ix_appointments_customer_id", "appointments", ["customer_id"]
-    )
+    op.create_index("ix_appointments_customer_id", "appointments", ["customer_id"])
     op.create_index("ix_appointments_starts_at", "appointments", ["starts_at"])
     op.create_index("ix_appointments_ends_at", "appointments", ["ends_at"])
     op.create_index("ix_appointments_status", "appointments", ["status"])

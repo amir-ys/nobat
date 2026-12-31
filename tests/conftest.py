@@ -1,10 +1,16 @@
+"""Shared fixtures and helpers for the API tests."""
+
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from app.main import create_app
 
@@ -12,8 +18,14 @@ ADMIN_KEY = "test-admin-key"
 TEHRAN = ZoneInfo("Asia/Tehran")
 
 
+class CatalogData(TypedDict):
+    provider_id: int
+    service_id: int
+    monday: date
+
+
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("ADMIN_API_KEY", ADMIN_KEY)
     app = create_app(f"sqlite:///{tmp_path}/test.db")
     with TestClient(app) as test_client:
@@ -21,7 +33,7 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def admin_headers():
+def admin_headers() -> dict[str, str]:
     return {"X-API-Key": ADMIN_KEY}
 
 
@@ -39,11 +51,14 @@ def monday() -> date:
 
 
 def at(day: date, hour: int, minute: int = 0) -> datetime:
+    """A Tehran-local datetime on ``day``."""
     return datetime.combine(day, time(hour, minute), tzinfo=TEHRAN)
 
 
 @pytest.fixture()
-def catalog(client, admin_headers, monday):
+def catalog(
+    client: TestClient, admin_headers: dict[str, str], monday: date
+) -> CatalogData:
     """Provider (Mon 09:00-12:00 Tehran) + 30-minute service."""
     provider = client.post(
         "/providers",
@@ -71,7 +86,14 @@ def catalog(client, admin_headers, monday):
     return {"provider_id": provider_id, "service_id": service_id, "monday": monday}
 
 
-def book(client, catalog, starts_at: datetime, phone="+989120000000", name="Sara"):
+def book(
+    client: TestClient,
+    catalog: CatalogData,
+    starts_at: datetime,
+    phone: str = "+989120000000",
+    name: str = "Sara",
+) -> Response:
+    """POST a booking for the catalog provider/service."""
     return client.post(
         "/appointments",
         json={

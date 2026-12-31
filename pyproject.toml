@@ -15,7 +15,22 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",
+    "ruff>=0.17.8",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ANN", "B", "E", "F", "I", "RUF", "SIM", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic migration scripts are generated; keep them lint-light.
+"migrations/versions/*.py" = ["ANN"]
+# SQLModel relationship annotations need typing.List[...] with a quoted
+# forward reference; list["X"] is not resolved by SQLAlchemy.
+"app/models/*.py" = ["UP006", "UP035"]

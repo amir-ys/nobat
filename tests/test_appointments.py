@@ -2,15 +2,18 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from tests.conftest import at, book
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import CatalogData, at, book
 
 
-def test_health_and_ping(client):
+def test_health_and_ping(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/ping").json() == {"message": "pong"}
 
 
-def test_admin_auth_enforced(client, admin_headers):
+def test_admin_auth_enforced(client: TestClient, admin_headers: dict[str, str]) -> None:
     # No key -> 401, wrong key -> 401, correct key -> 201.
     assert client.post("/providers", json={"name": "X"}).status_code == 401
     assert (
@@ -19,15 +22,18 @@ def test_admin_auth_enforced(client, admin_headers):
         ).status_code
         == 401
     )
-    assert client.post("/services", json={"name": "Y", "duration_minutes": 15}).status_code == 401
-    created = client.post(
-        "/providers", json={"name": "Dr. A"}, headers=admin_headers
+    assert (
+        client.post("/services", json={"name": "Y", "duration_minutes": 15}).status_code
+        == 401
     )
+    created = client.post("/providers", json={"name": "Dr. A"}, headers=admin_headers)
     assert created.status_code == 201
     assert created.json()["timezone"] == "Asia/Tehran"
 
 
-def test_admin_fails_closed_without_configured_key(client, monkeypatch):
+def test_admin_fails_closed_without_configured_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("ADMIN_API_KEY", raising=False)
     response = client.post(
         "/providers", json={"name": "X"}, headers={"X-API-Key": "anything"}
@@ -35,7 +41,7 @@ def test_admin_fails_closed_without_configured_key(client, monkeypatch):
     assert response.status_code == 503
 
 
-def test_availability_generation(client, catalog):
+def test_availability_generation(client: TestClient, catalog: CatalogData) -> None:
     response = client.get(
         "/availability",
         params={
@@ -66,18 +72,14 @@ def test_availability_generation(client, catalog):
     assert response.json()["slots"] == []
 
 
-def test_successful_booking(client, catalog):
+def test_successful_booking(client: TestClient, catalog: CatalogData) -> None:
     response = book(client, catalog, at(catalog["monday"], 9))
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == "booked"
     assert body["customer"]["phone"] == "+989120000000"
-    assert body["starts_at_local"].startswith(
-        f"{catalog['monday'].isoformat()}T09:00"
-    )
-    assert body["ends_at_local"].startswith(
-        f"{catalog['monday'].isoformat()}T09:30"
-    )
+    assert body["starts_at_local"].startswith(f"{catalog['monday'].isoformat()}T09:00")
+    assert body["ends_at_local"].startswith(f"{catalog['monday'].isoformat()}T09:30")
 
     # The booked slot disappears from availability.
     availability = client.get(
@@ -91,25 +93,33 @@ def test_successful_booking(client, catalog):
     assert len(availability["slots"]) == 5
 
 
-def test_overlap_conflict_returns_409(client, catalog):
+def test_overlap_conflict_returns_409(client: TestClient, catalog: CatalogData) -> None:
     assert book(client, catalog, at(catalog["monday"], 9)).status_code == 201
     # Exact same slot, and a partially overlapping slot.
     assert (
-        book(client, catalog, at(catalog["monday"], 9), phone="+989120000001").status_code
+        book(
+            client, catalog, at(catalog["monday"], 9), phone="+989120000001"
+        ).status_code
         == 409
     )
     assert (
-        book(client, catalog, at(catalog["monday"], 9, 15), phone="+989120000001").status_code
+        book(
+            client, catalog, at(catalog["monday"], 9, 15), phone="+989120000001"
+        ).status_code
         == 409
     )
     # Back-to-back is fine.
     assert (
-        book(client, catalog, at(catalog["monday"], 9, 30), phone="+989120000001").status_code
+        book(
+            client, catalog, at(catalog["monday"], 9, 30), phone="+989120000001"
+        ).status_code
         == 201
     )
 
 
-def test_booking_outside_working_hours_rejected(client, catalog):
+def test_booking_outside_working_hours_rejected(
+    client: TestClient, catalog: CatalogData
+) -> None:
     monday = catalog["monday"]
     # Before opening, ending after closing, and a non-working day.
     assert book(client, catalog, at(monday, 8, 30)).status_code == 422
@@ -130,7 +140,7 @@ def test_booking_outside_working_hours_rejected(client, catalog):
     assert response.status_code == 422
 
 
-def test_cancel_frees_slot(client, catalog):
+def test_cancel_frees_slot(client: TestClient, catalog: CatalogData) -> None:
     created = book(client, catalog, at(catalog["monday"], 10))
     assert created.status_code == 201
     appointment_id = created.json()["id"]
@@ -149,12 +159,16 @@ def test_cancel_frees_slot(client, catalog):
 
     # The slot can be booked again.
     assert (
-        book(client, catalog, at(catalog["monday"], 10), phone="+989120000002").status_code
+        book(
+            client, catalog, at(catalog["monday"], 10), phone="+989120000002"
+        ).status_code
         == 201
     )
 
 
-def test_reschedule_with_conflict_validation(client, catalog):
+def test_reschedule_with_conflict_validation(
+    client: TestClient, catalog: CatalogData
+) -> None:
     monday = catalog["monday"]
     first = book(client, catalog, at(monday, 9))
     second = book(client, catalog, at(monday, 10), phone="+989120000001")
@@ -191,10 +205,16 @@ def test_reschedule_with_conflict_validation(client, catalog):
     )
     assert moved.status_code == 200, moved.text
     assert moved.json()["starts_at_local"].startswith(f"{monday.isoformat()}T11:00")
-    assert book(client, catalog, at(monday, 9), phone="+989120000003").status_code == 201
+    assert (
+        book(client, catalog, at(monday, 9), phone="+989120000003").status_code == 201
+    )
 
 
-def test_status_transition(client, catalog, admin_headers):
+def test_status_transition(
+    client: TestClient,
+    catalog: CatalogData,
+    admin_headers: dict[str, str],
+) -> None:
     created = book(client, catalog, at(catalog["monday"], 9))
     appointment_id = created.json()["id"]
 
@@ -223,7 +243,9 @@ def test_status_transition(client, catalog, admin_headers):
     assert again.status_code == 409
 
 
-def test_unknown_provider_and_service_404(client, catalog):
+def test_unknown_provider_and_service_404(
+    client: TestClient, catalog: CatalogData
+) -> None:
     response = client.post(
         "/appointments",
         json={

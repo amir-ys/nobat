@@ -84,10 +84,29 @@ Notes:
 - Overlapping a booked appointment returns HTTP 409; booking in the past or
   outside working hours returns HTTP 422.
 
-## Tests
+## Development
 
 ```bash
-uv run pytest
+uv run pytest              # tests
+uv run ruff check .        # lint
+uv run ruff format .       # format
+```
+
+Project layout:
+
+```text
+app/
+  main.py        # app factory, health endpoints, error handler
+  config.py      # settings from environment variables
+  database.py    # engine/session
+  security.py    # admin API-key auth
+  errors.py      # domain errors (mapped to HTTP in main.py)
+  models/        # SQLModel tables, one module per entity
+  schemas/       # request/response schemas by domain
+  services/      # business logic (catalog, appointments, booking rules)
+  routes/        # thin FastAPI routers
+migrations/      # Alembic migrations
+tests/           # API and config tests
 ```
 
 ## Production
