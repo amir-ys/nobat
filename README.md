@@ -80,6 +80,14 @@ Notes:
 
 - `starts_at` must be timezone-aware. Responses include UTC times plus
   provider-local times.
+- Inactive providers/services are hidden from public list *and* detail
+  endpoints (HTTP 404); admins can still fetch them with the API key and
+  reactivate them via `PATCH ... {"is_active": true}`.
+- Public booking/cancel/reschedule responses contain no `customer`
+  object: knowing a phone number must not reveal the stored name/email
+  for it, and public booking never overwrites an existing customer's
+  stored profile. Responses to requests carrying a valid admin key keep
+  the full shape including `customer`.
 - If `ADMIN_API_KEY` is not set, admin endpoints fail closed with HTTP 503.
 - Overlapping a booked appointment returns HTTP 409; booking in the past or
   outside working hours returns HTTP 422.
@@ -111,15 +119,59 @@ tests/           # API and config tests
 
 ## Production
 
-1. Set `DATABASE_URL` (PostgreSQL), a strong `ADMIN_API_KEY`, and
-   `AUTO_CREATE_TABLES=false` in the environment / GitHub Secrets.
-   See `.env.example` — never commit real secrets.
-2. Run migrations: `uv run alembic upgrade head`
-3. Run the app: `uv run fastapi run app/main.py --port 80`
-   or use `docker-compose.prod.yml` with `POSTGRES_USER`,
-   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL` and `ADMIN_API_KEY`
-   provided through the environment.
+### Required secrets / environment
+
+Production Compose refuses to start unless these are set. Provide them as
+GitHub Secrets (for the deploy workflow) and/or in the server environment
+— never commit real values. See `.env.example` for placeholders.
+
+| Variable | Used by |
+| --- | --- |
+| `POSTGRES_USER` | `db` service (initializes the database/user) |
+| `POSTGRES_PASSWORD` | `db` service |
+| `POSTGRES_DB` | `db` service |
+| `DATABASE_URL` | `app` service and Alembic, e.g. `postgresql+psycopg://USER:PASSWORD@db:5432/nobat` (host `db` resolves only inside the Compose network) |
+| `ADMIN_API_KEY` | `app` service (admin endpoints; generate with `openssl rand -hex 32`) |
+
+The deploy workflow must export all five (from GitHub Secrets) before
+running Compose; `IMAGE_TAG` is set by the workflow itself.
+
+### Deploy with Docker Compose (production)
+
+The production database publishes no host port and automatic table
+creation is disabled (`AUTO_CREATE_TABLES=false`), so migrations must run
+inside the Compose network, through the `app` service:
+
+```bash
+export POSTGRES_USER=... POSTGRES_PASSWORD=... POSTGRES_DB=nobat
+export DATABASE_URL=postgresql+psycopg://USER:PASSWORD@db:5432/nobat
+export ADMIN_API_KEY="$(openssl rand -hex 32)"
+
+docker compose -f docker-compose.prod.yml pull app
+docker compose -f docker-compose.prod.yml up -d db
+# Wait for the db healthcheck, then migrate inside the network:
+docker compose -f docker-compose.prod.yml run --rm app \
+  uv run --no-sync alembic upgrade head
+docker compose -f docker-compose.prod.yml up -d --remove-orphans
+```
+
+Without Compose, run `uv run alembic upgrade head` against a reachable
+`DATABASE_URL` first, then
+`AUTO_CREATE_TABLES=false uv run fastapi run app/main.py --port 80`.
 
 > ⚠️ An earlier version of the deploy workflow contained a plaintext
 > database URL in this public repository. Rotate that database password and
 > keep the replacement only in GitHub Secrets / the server environment.
+
+### Upgrading an existing local Compose volume
+
+PostgreSQL only applies `POSTGRES_USER` / `POSTGRES_PASSWORD` /
+`POSTGRES_DB` when initializing an *empty* data directory. If you ran an
+older version of `docker-compose.yml`, your existing `pgdata` volume keeps
+its original credentials, and the new defaults will not match it. Either:
+
+- set `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` in `.env` to
+  the credentials the volume was created with (keeps local data; note the
+  old committed development password must not be reused anywhere real), or
+- recreate the volume with `docker compose down -v` and start fresh —
+  this **deletes the local database**.

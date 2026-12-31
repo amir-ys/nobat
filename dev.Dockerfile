@@ -12,5 +12,7 @@ COPY . /app
 WORKDIR /app
 RUN uv sync --frozen --no-cache
 
-# Run the application.
+# Run the application. Plain `uv run` (with sync) is intentional here:
+# the source tree is volume-mounted in development, so dependencies are
+# re-synced, including the dev group, on container start.
 CMD ["uv", "run", "fastapi", "run", "app/main.py", "--port", "80", "--reload"]

@@ -38,8 +38,10 @@ def list_providers(
 
 
 @router.get("/providers/{provider_id}", response_model=ProviderOut)
-def get_provider(provider_id: int, session: SessionDep) -> Provider:
-    return catalog.get_provider(session, provider_id)
+def get_provider(provider_id: int, request: Request, session: SessionDep) -> Provider:
+    return catalog.get_provider(
+        session, provider_id, include_inactive=is_admin(request)
+    )
 
 
 @router.post(
@@ -76,8 +78,10 @@ def deactivate_provider(provider_id: int, session: SessionDep) -> Provider:
     "/providers/{provider_id}/working-hours",
     response_model=list[WorkingHoursOut],
 )
-def list_working_hours(provider_id: int, session: SessionDep) -> list[WorkingHours]:
-    return catalog.list_working_hours(session, provider_id)
+def list_working_hours(
+    provider_id: int, request: Request, session: SessionDep
+) -> list[WorkingHours]:
+    return catalog.list_working_hours(session, provider_id, admin=is_admin(request))
 
 
 @router.post(
@@ -113,8 +117,8 @@ def list_services(
 
 
 @router.get("/services/{service_id}", response_model=ServiceOut)
-def get_service(service_id: int, session: SessionDep) -> Service:
-    return catalog.get_service(session, service_id)
+def get_service(service_id: int, request: Request, session: SessionDep) -> Service:
+    return catalog.get_service(session, service_id, include_inactive=is_admin(request))
 
 
 @router.post(

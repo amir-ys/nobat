@@ -15,7 +15,10 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# ConfigParser interpolation treats "%" specially, so a URL-encoded
+# password (e.g. %40) must be escaped as %% at this boundary; Alembic
+# unescapes it again when reading the option back.
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 
 target_metadata = SQLModel.metadata
 

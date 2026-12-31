@@ -12,8 +12,10 @@ from app.models import MAX_DURATION_MINUTES
 from app.schemas.common import (
     Description,
     EmailAddress,
+    NaiveTime,
     Name,
     OutModel,
+    PartialUpdateModel,
     TimezoneName,
 )
 
@@ -28,7 +30,9 @@ class ProviderCreate(BaseModel):
     is_active: bool = True
 
 
-class ProviderUpdate(BaseModel):
+class ProviderUpdate(PartialUpdateModel):
+    non_nullable_fields = frozenset({"name", "timezone", "is_active"})
+
     name: Name | None = None
     description: Description | None = None
     timezone: TimezoneName | None = Field(default=None, max_length=64)
@@ -53,7 +57,9 @@ class ServiceCreate(BaseModel):
     is_active: bool = True
 
 
-class ServiceUpdate(BaseModel):
+class ServiceUpdate(PartialUpdateModel):
+    non_nullable_fields = frozenset({"name", "duration_minutes", "is_active"})
+
     name: Name | None = None
     description: Description | None = None
     duration_minutes: DurationMinutes | None = None
@@ -74,8 +80,8 @@ class ServiceOut(OutModel):
 
 class WorkingHoursCreate(BaseModel):
     weekday: int = Field(ge=0, le=6, description="Monday=0 ... Sunday=6")
-    start_time: time
-    end_time: time
+    start_time: NaiveTime
+    end_time: NaiveTime
 
     @model_validator(mode="after")
     def _check_order(self) -> WorkingHoursCreate:

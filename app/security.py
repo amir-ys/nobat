@@ -17,13 +17,27 @@ from app.config import get_settings
 from app.errors import ServiceUnavailableError, UnauthorizedError
 
 
+def _key_matches(supplied: str, configured: str) -> bool:
+    """Constant-time key comparison that never raises on odd input.
+
+    ``secrets.compare_digest`` rejects non-ASCII ``str`` values with
+    ``TypeError``; headers can carry such bytes (decoded as Latin-1), so
+    compare the UTF-8 encodings instead and treat any mismatch — including
+    non-ASCII keys — as simply invalid.
+    """
+    return secrets.compare_digest(
+        supplied.encode("utf-8", "surrogatepass"),
+        configured.encode("utf-8", "surrogatepass"),
+    )
+
+
 def is_admin(request: Request) -> bool:
     """True when the request carries a valid admin API key."""
     configured = get_settings().admin_api_key
     supplied = request.headers.get("x-api-key")
     if not configured or not supplied:
         return False
-    return secrets.compare_digest(supplied, configured)
+    return _key_matches(supplied, configured)
 
 
 def require_admin(
@@ -33,5 +47,5 @@ def require_admin(
     configured = get_settings().admin_api_key
     if not configured:
         raise ServiceUnavailableError("Admin API key is not configured on the server")
-    if not x_api_key or not secrets.compare_digest(x_api_key, configured):
+    if not x_api_key or not _key_matches(x_api_key, configured):
         raise UnauthorizedError("Invalid or missing admin API key")

@@ -109,6 +109,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("appointments")
+    # PostgreSQL keeps the enum type after the table is dropped, which
+    # would make a later re-upgrade fail. SQLite has no enum types.
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("DROP TYPE IF EXISTS appointmentstatus")
     op.drop_table("working_hours")
     op.drop_table("customers")
     op.drop_table("services")

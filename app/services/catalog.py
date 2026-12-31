@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlmodel import Session, select
 
-from app.errors import ConflictError, UnauthorizedError
+from app.errors import ConflictError, NotFoundError, UnauthorizedError
 from app.models import Customer, Provider, Service, WorkingHours
 from app.schemas import (
     ProviderCreate,
@@ -57,8 +57,19 @@ def list_providers(
     )
 
 
-def get_provider(session: Session, provider_id: int) -> Provider:
-    return get_required(session, Provider, provider_id, "Provider")
+def get_provider(
+    session: Session, provider_id: int, *, include_inactive: bool = False
+) -> Provider:
+    """Return a provider; inactive ones are hidden unless requested.
+
+    Public detail lookups therefore 404 for deactivated providers, while
+    admin/internal callers pass ``include_inactive=True`` (e.g. to
+    reactivate via PATCH, or to report "not active" when booking).
+    """
+    provider = get_required(session, Provider, provider_id, "Provider")
+    if not provider.is_active and not include_inactive:
+        raise NotFoundError("Provider")
+    return provider
 
 
 def create_provider(session: Session, payload: ProviderCreate) -> Provider:
@@ -68,19 +79,23 @@ def create_provider(session: Session, payload: ProviderCreate) -> Provider:
 def update_provider(
     session: Session, provider_id: int, payload: ProviderUpdate
 ) -> Provider:
-    provider = get_provider(session, provider_id)
+    provider = get_provider(session, provider_id, include_inactive=True)
     return apply_updates(session, provider, payload.model_dump(exclude_unset=True))
 
 
 def deactivate_provider(session: Session, provider_id: int) -> Provider:
-    return _deactivate(session, get_provider(session, provider_id))
+    return _deactivate(
+        session, get_provider(session, provider_id, include_inactive=True)
+    )
 
 
 # Working hours -----------------------------------------------------------
 
 
-def list_working_hours(session: Session, provider_id: int) -> list[WorkingHours]:
-    get_provider(session, provider_id)
+def list_working_hours(
+    session: Session, provider_id: int, *, admin: bool = False
+) -> list[WorkingHours]:
+    get_provider(session, provider_id, include_inactive=admin)
     statement = (
         select(WorkingHours)
         .where(WorkingHours.provider_id == provider_id)
@@ -92,7 +107,7 @@ def list_working_hours(session: Session, provider_id: int) -> list[WorkingHours]
 def create_working_hours(
     session: Session, provider_id: int, payload: WorkingHoursCreate
 ) -> WorkingHours:
-    get_provider(session, provider_id)
+    get_provider(session, provider_id, include_inactive=True)
     overlaps = any(
         payload.start_time < block.end_time and block.start_time < payload.end_time
         for block in working_blocks(session, provider_id, payload.weekday)
@@ -124,8 +139,14 @@ def list_services(
     )
 
 
-def get_service(session: Session, service_id: int) -> Service:
-    return get_required(session, Service, service_id, "Service")
+def get_service(
+    session: Session, service_id: int, *, include_inactive: bool = False
+) -> Service:
+    """Return a service; inactive ones are hidden unless requested."""
+    service = get_required(session, Service, service_id, "Service")
+    if not service.is_active and not include_inactive:
+        raise NotFoundError("Service")
+    return service
 
 
 def create_service(session: Session, payload: ServiceCreate) -> Service:
@@ -135,12 +156,12 @@ def create_service(session: Session, payload: ServiceCreate) -> Service:
 def update_service(
     session: Session, service_id: int, payload: ServiceUpdate
 ) -> Service:
-    service = get_service(session, service_id)
+    service = get_service(session, service_id, include_inactive=True)
     return apply_updates(session, service, payload.model_dump(exclude_unset=True))
 
 
 def deactivate_service(session: Session, service_id: int) -> Service:
-    return _deactivate(session, get_service(session, service_id))
+    return _deactivate(session, get_service(session, service_id, include_inactive=True))
 
 
 # Customers (created implicitly when booking; read-only here) --------------

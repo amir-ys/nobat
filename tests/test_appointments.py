@@ -77,7 +77,8 @@ def test_successful_booking(client: TestClient, catalog: CatalogData) -> None:
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["status"] == "booked"
-    assert body["customer"]["phone"] == "+989120000000"
+    # Public booking responses carry no stored customer profile.
+    assert "customer" not in body
     assert body["starts_at_local"].startswith(f"{catalog['monday'].isoformat()}T09:00")
     assert body["ends_at_local"].startswith(f"{catalog['monday'].isoformat()}T09:30")
 

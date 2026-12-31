@@ -8,11 +8,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.database import SessionDep
-from app.models import AppointmentStatus
+from app.models import Appointment, AppointmentStatus
 from app.schemas import (
     AppointmentCancel,
     AppointmentCreate,
     AppointmentOut,
+    AppointmentPublicOut,
     AppointmentReschedule,
     AppointmentStatusUpdate,
     AvailabilityOut,
@@ -22,6 +23,16 @@ from app.security import is_admin, require_admin
 from app.services import appointments
 
 router = APIRouter(tags=["appointments"])
+
+#: Admins see the full appointment (incl. customer); everyone else gets
+#: the restricted shape without any stored customer profile.
+AppointmentResponse = AppointmentOut | AppointmentPublicOut
+
+
+def _respond(appointment: Appointment, *, admin: bool) -> AppointmentResponse:
+    if admin:
+        return AppointmentOut.from_appointment(appointment)
+    return AppointmentPublicOut.from_appointment(appointment)
 
 
 @router.get("/availability", response_model=AvailabilityOut)
@@ -50,14 +61,14 @@ def get_availability(
 
 @router.post(
     "/appointments",
-    response_model=AppointmentOut,
+    response_model=AppointmentResponse,
     status_code=status.HTTP_201_CREATED,
 )
 def create_appointment(
-    payload: AppointmentCreate, session: SessionDep
-) -> AppointmentOut:
+    payload: AppointmentCreate, request: Request, session: SessionDep
+) -> AppointmentResponse:
     appointment = appointments.book_appointment(session, payload)
-    return AppointmentOut.from_appointment(appointment)
+    return _respond(appointment, admin=is_admin(request))
 
 
 @router.get(
@@ -90,40 +101,44 @@ def get_appointment(appointment_id: int, session: SessionDep) -> AppointmentOut:
     return AppointmentOut.from_appointment(appointment)
 
 
-@router.post("/appointments/{appointment_id}/cancel", response_model=AppointmentOut)
+@router.post(
+    "/appointments/{appointment_id}/cancel", response_model=AppointmentResponse
+)
 def cancel_appointment(
     appointment_id: int,
     payload: AppointmentCancel,
     request: Request,
     session: SessionDep,
-) -> AppointmentOut:
+) -> AppointmentResponse:
+    admin = is_admin(request)
     appointment = appointments.cancel_appointment(
         session,
         appointment_id,
-        admin=is_admin(request),
+        admin=admin,
         phone=payload.phone,
     )
-    return AppointmentOut.from_appointment(appointment)
+    return _respond(appointment, admin=admin)
 
 
 @router.post(
     "/appointments/{appointment_id}/reschedule",
-    response_model=AppointmentOut,
+    response_model=AppointmentResponse,
 )
 def reschedule_appointment(
     appointment_id: int,
     payload: AppointmentReschedule,
     request: Request,
     session: SessionDep,
-) -> AppointmentOut:
+) -> AppointmentResponse:
+    admin = is_admin(request)
     appointment = appointments.reschedule_appointment(
         session,
         appointment_id,
         payload.starts_at,
-        admin=is_admin(request),
+        admin=admin,
         phone=payload.phone,
     )
-    return AppointmentOut.from_appointment(appointment)
+    return _respond(appointment, admin=admin)
 
 
 @router.patch(
