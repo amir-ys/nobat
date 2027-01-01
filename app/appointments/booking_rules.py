@@ -71,7 +71,10 @@ def _wall_time_to_utc(day: date, wall: time, tz: ZoneInfo, *, is_end: bool) -> d
     )
     low, high = guesses[0], guesses[-1]
     low_offset = low.astimezone(tz).utcoffset()
-    while high - low > timedelta(seconds=1):
+    # Search to datetime precision: stopping at one-second precision would
+    # place a block starting in the gap fractionally after the transition,
+    # so the exact transition time (e.g. 03:00) would not be bookable.
+    while high - low > timedelta(microseconds=1):
         mid = low + (high - low) / 2
         if mid.astimezone(tz).utcoffset() == low_offset:
             low = mid
@@ -186,21 +189,31 @@ def available_slots(
     duration = timedelta(minutes=service.duration_minutes)
     now_utc = datetime.now(UTC)
     slots: list[Slot] = []
+    # Overlapping (e.g. legacy) blocks can generate the same slot twice.
+    # Deduplicate by UTC interval, not local wall time, so the two
+    # occurrences of a repeated fall-back hour remain distinct slots.
+    seen: set[tuple[datetime, datetime]] = set()
 
     for block in working_blocks(session, provider.id, day.weekday()):
         cursor, block_end = _block_bounds_utc(day, block, tz)
         while cursor + duration <= block_end:
             slot_end = cursor + duration
-            is_free = cursor > now_utc and (
-                _find_conflict(
-                    session,
-                    provider.id,
-                    to_naive_utc(cursor),
-                    to_naive_utc(slot_end),
+            interval = (cursor, slot_end)
+            is_free = (
+                interval not in seen
+                and cursor > now_utc
+                and (
+                    _find_conflict(
+                        session,
+                        provider.id,
+                        to_naive_utc(cursor),
+                        to_naive_utc(slot_end),
+                    )
+                    is None
                 )
-                is None
             )
             if is_free:
+                seen.add(interval)
                 slots.append(
                     Slot(
                         starts_at=cursor.astimezone(tz),

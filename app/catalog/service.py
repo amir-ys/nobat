@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy import Select
 from sqlmodel import Session, select
 
 from app.catalog.models import Provider, Service, WorkingHours
@@ -12,7 +13,12 @@ from app.catalog.schemas import (
     ServiceUpdate,
     WorkingHoursCreate,
 )
-from app.common.persistence import apply_updates, get_required, save
+from app.common.persistence import (
+    apply_updates,
+    begin_write_transaction,
+    get_required,
+    save,
+)
 from app.errors import ConflictError, NotFoundError, UnauthorizedError
 
 
@@ -42,6 +48,31 @@ def _deactivate[CatalogT: (Provider, Service)](
     item.is_active = False
     item.touch()
     return save(session, item)
+
+
+def provider_lock_statement(provider_id: int) -> Select[tuple[Provider]]:
+    """SELECT ... FOR UPDATE for one provider row (dialect permitting)."""
+    return (
+        select(Provider)
+        .where(Provider.id == provider_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def lock_provider(session: Session, provider_id: int) -> Provider:
+    """Lock the provider row for the rest of the transaction.
+
+    Serializes per-provider check-then-write sequences (booking,
+    rescheduling, working-hours creation) on PostgreSQL.
+    ``populate_existing`` refreshes any stale identity-map copy.  On
+    SQLite the clause is omitted by the dialect, so callers first take
+    the write lock via :func:`begin_write_transaction`.
+    """
+    provider = session.exec(provider_lock_statement(provider_id)).first()
+    if provider is None:
+        raise NotFoundError("Provider")
+    return provider
 
 
 # Providers ---------------------------------------------------------------
@@ -129,15 +160,26 @@ def working_blocks(
 def create_working_hours(
     session: Session, provider_id: int, payload: WorkingHoursCreate
 ) -> WorkingHours:
-    get_provider(session, provider_id, include_inactive=True)
-    overlaps = any(
-        payload.start_time < block.end_time and block.start_time < payload.end_time
-        for block in working_blocks(session, provider_id, payload.weekday)
-    )
-    if overlaps:
-        raise ConflictError("Working-hours block overlaps an existing block that day")
-    block = WorkingHours(provider_id=provider_id, **payload.model_dump())
-    return save(session, block)
+    # Lock before reading the existing blocks, exactly like the booking
+    # path, so two concurrent overlapping blocks for one provider are
+    # serialized and the second one conflicts instead of slipping past
+    # the overlap check.  A missing provider still raises NotFoundError.
+    begin_write_transaction(session)
+    try:
+        lock_provider(session, provider_id)
+        overlaps = any(
+            payload.start_time < block.end_time and block.start_time < payload.end_time
+            for block in working_blocks(session, provider_id, payload.weekday)
+        )
+        if overlaps:
+            raise ConflictError(
+                "Working-hours block overlaps an existing block that day"
+            )
+        block = WorkingHours(provider_id=provider_id, **payload.model_dump())
+        return save(session, block)
+    except Exception:
+        session.rollback()
+        raise
 
 
 def delete_working_hours(session: Session, block_id: int) -> None:

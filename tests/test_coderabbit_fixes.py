@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, time, tzinfo
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -11,8 +15,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlmodel import Session
 
+from app.appointments import booking_rules
 from app.appointments import service as appointments_service
 from app.appointments.models import AppointmentStatus
+from app.appointments.schemas import AppointmentCreate
+from app.catalog import service as catalog_service
+from app.catalog.models import Provider, Service, WorkingHours
+from app.catalog.schemas import WorkingHoursCreate
 from app.customers import service as customers_service
 from app.customers.schemas import CustomerIn
 from app.errors import ConflictError
@@ -55,15 +64,37 @@ def _make_catalog(
     return provider.json()["id"], service.json()["id"]
 
 
+def _freeze_booking_clock(monkeypatch: pytest.MonkeyPatch, frozen: datetime) -> None:
+    """Freeze the clock booking_rules uses for availability and booking.
+
+    Both ``available_slots`` and ``validate_booking_window`` read
+    ``datetime.now(UTC)`` from that module, so freezing it keeps the
+    fixed-date DST tests valid no matter when they run.
+    """
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return (
+                frozen.astimezone(tz) if tz is not None else frozen.replace(tzinfo=None)
+            )
+
+    monkeypatch.setattr(booking_rules, "datetime", FrozenDatetime)
+
+
 # Finding 1: DST slot generation -------------------------------------------
 
 
 def test_availability_across_spring_forward(
-    client: TestClient, admin_headers: dict[str, str]
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 2027-03-14 is the US spring-forward Sunday: 02:00-03:00 does not
     # exist in America/New_York. Working 01:00-03:00 with a 60-minute
-    # service is exactly one elapsed hour.
+    # service is exactly one elapsed hour. The clock is frozen before
+    # that date so the test stays valid after it passes.
+    _freeze_booking_clock(monkeypatch, datetime(2027, 3, 1, tzinfo=UTC))
     provider_id, service_id = _make_catalog(
         client,
         admin_headers,
@@ -104,10 +135,15 @@ def test_availability_across_spring_forward(
 
 
 def test_availability_across_fall_back(
-    client: TestClient, admin_headers: dict[str, str]
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 2027-11-07 is the US fall-back Sunday: 01:00-02:00 happens twice.
     # Working 00:00-03:00 with a 60-minute service is four elapsed hours.
+    # The clock is frozen before that date so the test stays valid after
+    # it passes.
+    _freeze_booking_clock(monkeypatch, datetime(2027, 10, 1, tzinfo=UTC))
     provider_id, service_id = _make_catalog(
         client,
         admin_headers,
@@ -135,18 +171,308 @@ def test_availability_across_fall_back(
     assert any(
         s.startswith("2027-11-07T01:00") and s.endswith("-05:00") for s in starts
     )
+    # Deduplication is by UTC interval, so both occurrences survive and
+    # no UTC start repeats.
+    utc_starts = [slot["starts_at_utc"] for slot in response.json()["slots"]]
+    assert len(set(utc_starts)) == len(utc_starts)
+
+
+def test_block_starting_in_spring_forward_gap_starts_at_transition(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Working 02:10-03:30 on spring-forward Sunday: 02:10 does not
+    # exist, so the block effectively starts at the 03:00 transition.
+    # The boundary must be exact, not a fraction of a second late, or
+    # booking 03:00 sharp would fall outside working hours.
+    _freeze_booking_clock(monkeypatch, datetime(2027, 3, 1, tzinfo=UTC))
+    provider_id, service_id = _make_catalog(
+        client,
+        admin_headers,
+        timezone="America/New_York",
+        weekday=6,
+        start_time="02:10",
+        end_time="03:30",
+        duration_minutes=30,
+    )
+    response = client.get(
+        "/availability",
+        params={
+            "provider_id": provider_id,
+            "service_id": service_id,
+            "date": "2027-03-14",
+        },
+    )
+    assert response.status_code == 200, response.text
+    slots = response.json()["slots"]
+    assert len(slots) == 1
+    assert slots[0]["starts_at"] == "2027-03-14T03:00:00-04:00"
+    assert slots[0]["ends_at"] == "2027-03-14T03:30:00-04:00"
+
+    booked = client.post(
+        "/appointments",
+        json={
+            "provider_id": provider_id,
+            "service_id": service_id,
+            "starts_at": "2027-03-14T03:00:00-04:00",
+            "customer": {"full_name": "Sara", "phone": "+10000000000"},
+        },
+    )
+    assert booked.status_code == 201, booked.text
+
+
+def test_availability_deduplicates_overlapping_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Legacy overlapping blocks (inserted directly, bypassing the
+    # create-time overlap check) must not offer the same slot twice.
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN_KEY)
+    app = create_app(f"sqlite:///{tmp_path}/dedupe.db")
+    with TestClient(app) as client:
+        provider_id, service_id = _make_catalog(
+            client,
+            {"X-API-Key": ADMIN_KEY},
+            timezone="Asia/Tehran",
+            weekday=0,
+            start_time="09:00",
+            end_time="11:00",
+            duration_minutes=30,
+        )
+        with Session(app.state.engine) as session:
+            duplicate = WorkingHours(
+                provider_id=provider_id,
+                weekday=0,
+                start_time=time(9, 0),
+                end_time=time(11, 0),
+            )
+            session.add(duplicate)
+            session.commit()
+        response = client.get(
+            "/availability",
+            params={
+                "provider_id": provider_id,
+                "service_id": service_id,
+                "date": next_weekday(0).isoformat(),
+            },
+        )
+    assert response.status_code == 200, response.text
+    slots = response.json()["slots"]
+    assert len(slots) == 4
+    intervals = {(slot["starts_at_utc"], slot["ends_at"]) for slot in slots}
+    assert len(intervals) == 4
 
 
 # Findings 2, 3, 7: concurrency --------------------------------------------
 
 
 def test_provider_lock_statement_uses_for_update_on_postgresql() -> None:
-    statement = appointments_service._provider_lock_statement(1)
+    statement = catalog_service.provider_lock_statement(1)
     pg_sql = str(statement.compile(dialect=postgresql.dialect()))
     sqlite_sql = str(statement.compile(dialect=sqlite.dialect()))
     assert "FOR UPDATE" in pg_sql
-    # SQLite omits the clause; its write lock serializes writers instead.
+    # SQLite omits the clause; BEGIN IMMEDIATE (begin_write_transaction)
+    # provides the serialization there instead.
     assert "FOR UPDATE" not in sqlite_sql
+
+
+class _RaceGate:
+    """Hold the first racer briefly so the second one can catch up.
+
+    With correct locking the second racer never reaches the gate while
+    the first holds the lock, so the first proceeds after the timeout;
+    without locking both racers pass the check together and the race
+    the test is probing actually happens.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entered = 0
+        self._both_entered = threading.Event()
+
+    def wait(self) -> None:
+        with self._lock:
+            self._entered += 1
+            if self._entered == 2:
+                self._both_entered.set()
+        self._both_entered.wait(timeout=0.5)
+
+
+def _run_concurrently(*calls: Callable[[], Any]) -> list[tuple[str, Any]]:
+    outcomes: list[tuple[str, Any]] = []
+
+    def run(call: Callable[[], Any]) -> None:
+        try:
+            outcomes.append(("ok", call()))
+        except Exception as exc:  # asserted by the caller
+            outcomes.append(("error", exc))
+
+    threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert not any(thread.is_alive() for thread in threads)
+    return outcomes
+
+
+def _assert_one_success_one_conflict(outcomes: list[tuple[str, Any]]) -> None:
+    assert sorted(kind for kind, _ in outcomes) == ["error", "ok"], outcomes
+    error = next(value for kind, value in outcomes if kind == "error")
+    assert isinstance(error, ConflictError), error
+
+
+def _make_sqlite_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_name: str
+) -> tuple[Any, int, int]:
+    """App on a file-backed SQLite DB with a Mon 09:00-12:00 catalog."""
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN_KEY)
+    app = create_app(f"sqlite:///{tmp_path}/{db_name}")
+    with TestClient(app) as client:
+        provider_id, service_id = _make_catalog(
+            client,
+            {"X-API-Key": ADMIN_KEY},
+            timezone="Asia/Tehran",
+            weekday=0,
+            start_time="09:00",
+            end_time="12:00",
+            duration_minutes=30,
+        )
+    return app, provider_id, service_id
+
+
+def _booking_payload(
+    provider_id: int, service_id: int, hour: int, phone: str
+) -> AppointmentCreate:
+    return AppointmentCreate(
+        provider_id=provider_id,
+        service_id=service_id,
+        starts_at=at(next_weekday(0), hour),
+        customer={"full_name": "Sara", "phone": phone},
+    )
+
+
+def _gate_booking_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = _RaceGate()
+    real_validate = appointments_service.validate_booking_window
+
+    def gated_validate(
+        session: Session,
+        provider: Provider,
+        service: Service,
+        starts_at: datetime,
+        exclude_appointment_id: int | None = None,
+    ) -> tuple[datetime, datetime]:
+        gate.wait()
+        return real_validate(
+            session, provider, service, starts_at, exclude_appointment_id
+        )
+
+    monkeypatch.setattr(appointments_service, "validate_booking_window", gated_validate)
+
+
+def test_concurrent_sqlite_bookings_cannot_double_book(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, provider_id, service_id = _make_sqlite_catalog(
+        tmp_path, monkeypatch, "booking-race.db"
+    )
+    _gate_booking_validation(monkeypatch)
+    engine = app.state.engine
+
+    def book(phone: str) -> Callable[[], int]:
+        def call() -> int:
+            with Session(engine) as session:
+                appointment = appointments_service.book_appointment(
+                    session, _booking_payload(provider_id, service_id, 9, phone)
+                )
+                return appointment.id
+
+        return call
+
+    outcomes = _run_concurrently(book("+989120000001"), book("+989120000002"))
+    _assert_one_success_one_conflict(outcomes)
+
+
+def test_concurrent_sqlite_reschedules_cannot_double_book(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, provider_id, service_id = _make_sqlite_catalog(
+        tmp_path, monkeypatch, "reschedule-race.db"
+    )
+    engine = app.state.engine
+    with Session(engine) as session:
+        first = appointments_service.book_appointment(
+            session, _booking_payload(provider_id, service_id, 9, "+989120000001")
+        )
+        second = appointments_service.book_appointment(
+            session, _booking_payload(provider_id, service_id, 10, "+989120000002")
+        )
+        appointment_ids = [first.id, second.id]
+    _gate_booking_validation(monkeypatch)
+    target = at(next_weekday(0), 11)
+
+    def reschedule(appointment_id: int) -> Callable[[], int]:
+        def call() -> int:
+            with Session(engine) as session:
+                moved = appointments_service.reschedule_appointment(
+                    session, appointment_id, target, admin=True, phone=None
+                )
+                return moved.id
+
+        return call
+
+    outcomes = _run_concurrently(
+        reschedule(appointment_ids[0]), reschedule(appointment_ids[1])
+    )
+    _assert_one_success_one_conflict(outcomes)
+    with Session(engine) as session:
+        moved = [
+            appointments_service.get_appointment(session, appointment_id)
+            for appointment_id in appointment_ids
+        ]
+        starts = [appointment.starts_at for appointment in moved]
+    assert len(set(starts)) == 2
+
+
+def test_concurrent_sqlite_working_hours_cannot_overlap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, provider_id, _service_id = _make_sqlite_catalog(
+        tmp_path, monkeypatch, "hours-race.db"
+    )
+    gate = _RaceGate()
+    real_blocks = catalog_service.working_blocks
+
+    def gated_blocks(
+        session: Session, provider_id: int, weekday: int
+    ) -> list[WorkingHours]:
+        blocks = real_blocks(session, provider_id, weekday)
+        gate.wait()
+        return blocks
+
+    monkeypatch.setattr(catalog_service, "working_blocks", gated_blocks)
+    engine = app.state.engine
+    payload = WorkingHoursCreate(weekday=1, start_time=time(9, 0), end_time=time(12, 0))
+
+    def create() -> int:
+        with Session(engine) as session:
+            block = catalog_service.create_working_hours(session, provider_id, payload)
+            return block.id
+
+    outcomes = _run_concurrently(create, create)
+    _assert_one_success_one_conflict(outcomes)
+
+
+def test_create_working_hours_missing_provider_still_404(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    response = client.post(
+        "/providers/999999/working-hours",
+        json={"weekday": 1, "start_time": "09:00", "end_time": "12:00"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 404, response.text
 
 
 def test_customer_insert_race_reuses_winning_row(
