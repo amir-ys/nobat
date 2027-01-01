@@ -9,6 +9,8 @@ from app.config import DEFAULT_DATABASE_URL, get_settings
 
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("MIO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
     monkeypatch.delenv("ADMIN_API_KEY", raising=False)
     monkeypatch.delenv("AUTO_CREATE_TABLES", raising=False)
     settings = get_settings()
@@ -33,3 +35,12 @@ def test_settings_reread_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_settings().admin_api_key == "first"
     monkeypatch.setenv("ADMIN_API_KEY", "second")
     assert get_settings().admin_api_key == "second"
+
+
+def test_settings_prefixed_neon_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vercel's Neon integration may prefix the variable name."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "MIO_DATABASE_URL", "postgresql://user:pass@host/db?sslmode=require"
+    )
+    assert get_settings().database_url.startswith("postgresql+psycopg://")
