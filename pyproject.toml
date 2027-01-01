@@ -34,7 +34,7 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 
 [tool.ruff]
-src = ["src", "tests", "migrations"]
+src = ["src", "tests"]
 line-length = 88
 target-version = "py312"
 
@@ -43,7 +43,7 @@ select = ["ANN", "B", "E", "F", "I", "RUF", "SIM", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 # Alembic migration scripts are generated; keep them lint-light.
-"migrations/versions/*.py" = ["ANN"]
+"src/nobat/migrations/versions/*.py" = ["ANN"]
 # SQLModel relationship annotations need typing.List[...] with a quoted
 # forward reference; list["X"] is not resolved by SQLAlchemy.
 "src/nobat/*/models.py" = ["UP006", "UP035"]

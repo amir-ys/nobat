@@ -145,7 +145,7 @@ src/nobat/
   appointments/    # availability, booking rules, appointment lifecycle
   common/          # shared models, schemas, pagination, persistence helpers
   web/             # frontend router + static HTML/CSS/JS
-migrations/        # Alembic migrations (Alembic, not FastAPI, owns these)
+  migrations/      # Alembic migrations (Alembic, not FastAPI, owns these)
 tests/             # API and config tests
 
 Each domain package keeps its own `models.py`, `schemas.py`, `repository.py`
