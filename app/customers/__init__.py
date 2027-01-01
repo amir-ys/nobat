@@ -1,0 +1,1 @@
+"""Customers created through booking."""

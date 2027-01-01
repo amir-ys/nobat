@@ -107,17 +107,21 @@ Project layout:
 
 ```text
 app/
-  main.py        # app factory, health endpoints, error handler
-  config.py      # settings from environment variables
-  database.py    # engine/session
-  security.py    # admin API-key auth
-  errors.py      # domain errors (mapped to HTTP in main.py)
-  models/        # SQLModel tables, one module per entity
-  schemas/       # request/response schemas by domain
-  services/      # business logic (catalog, appointments, booking rules)
-  routes/        # thin FastAPI routers
-migrations/      # Alembic migrations
-tests/           # API and config tests
+  main.py          # app factory, health endpoints, error handler
+  config.py        # settings from environment variables
+  database.py      # engine/session
+  errors.py        # domain errors (mapped to HTTP in main.py)
+  models.py        # registry importing every domain model
+  auth/            # admin API-key dependencies
+  catalog/         # providers, services, working hours
+  customers/       # customers created through booking
+  appointments/    # availability, booking rules, appointment lifecycle
+  common/          # shared models, schemas, pagination, persistence helpers
+migrations/        # Alembic migrations
+tests/             # API and config tests
+
+Each domain package keeps its own `models.py`, `schemas.py`, `service.py`,
+and thin `router.py`, so a feature can be read and changed in one place.
 ```
 
 ## Production

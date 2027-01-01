@@ -33,4 +33,4 @@ select = ["ANN", "B", "E", "F", "I", "RUF", "SIM", "UP"]
 "migrations/versions/*.py" = ["ANN"]
 # SQLModel relationship annotations need typing.List[...] with a quoted
 # forward reference; list["X"] is not resolved by SQLAlchemy.
-"app/models/*.py" = ["UP006", "UP035"]
+"app/*/models.py" = ["UP006", "UP035"]

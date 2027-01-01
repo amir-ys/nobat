@@ -11,11 +11,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlmodel import Session
 
+from app.appointments import service as appointments_service
+from app.appointments.models import AppointmentStatus
+from app.customers import service as customers_service
+from app.customers.schemas import CustomerIn
 from app.errors import ConflictError
 from app.main import create_app
-from app.models import AppointmentStatus
-from app.schemas import CustomerIn
-from app.services import appointments as appointments_service
 from tests.conftest import ADMIN_KEY, CatalogData, at, book, next_weekday
 
 
@@ -161,14 +162,14 @@ def test_customer_insert_race_reuses_winning_row(
     engine = app.state.engine
     payload = CustomerIn(full_name="Winner", phone="+989120000000")
     with Session(engine) as session:
-        winner = appointments_service._get_or_create_customer(session, payload)
+        winner = customers_service.get_or_create_customer(session, payload)
         session.commit()
         winner_id = winner.id
 
     # Simulate losing the race: the first lookup misses (the winner was
     # not yet visible), the insert hits the unique phone constraint, and
     # the savepoint recovery must return the winning row.
-    real_lookup = appointments_service._customer_by_phone
+    real_lookup = customers_service._customer_by_phone
     calls = {"count": 0}
 
     def flaky_lookup(session: Session, phone: str) -> object:
@@ -177,9 +178,9 @@ def test_customer_insert_race_reuses_winning_row(
             return None
         return real_lookup(session, phone)
 
-    monkeypatch.setattr(appointments_service, "_customer_by_phone", flaky_lookup)
+    monkeypatch.setattr(customers_service, "_customer_by_phone", flaky_lookup)
     with Session(engine) as session:
-        recovered = appointments_service._get_or_create_customer(
+        recovered = customers_service.get_or_create_customer(
             session, CustomerIn(full_name="Loser", phone="+989120000000")
         )
         assert recovered.id == winner_id
