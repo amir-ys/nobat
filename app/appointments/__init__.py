@@ -1,1 +1,0 @@
-"""Availability and appointment lifecycle."""
