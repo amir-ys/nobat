@@ -10,7 +10,8 @@ COPY . /app
 
 # Install the application dependencies.
 WORKDIR /app
-RUN uv sync --frozen --no-cache
+RUN uv sync --frozen --no-cache --no-dev
 
-# Run the application.
-CMD ["uv", "run", "fastapi", "run", "app/main.py", "--port", "80"]
+# Run the application. --no-sync: use the environment built above as-is;
+# plain `uv run` would re-sync and install the dev dependency group.
+CMD ["uv", "run", "--no-sync", "fastapi", "run", "app/main.py", "--port", "80"]
