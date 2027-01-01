@@ -23,6 +23,7 @@ from app.config import APP_DESCRIPTION, APP_NAME, APP_VERSION, get_settings
 from app.customers import router as customers_router
 from app.database import init_db, make_engine
 from app.errors import DomainError
+from app.web.router import register_frontend
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -63,6 +64,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     app.include_router(catalog_router.router)
     app.include_router(customers_router.router)
     app.include_router(appointments_router.router)
+    register_frontend(app)
     return app
 
 

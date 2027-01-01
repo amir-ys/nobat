@@ -1,11 +1,14 @@
 # Nobat — سیستم نوبت‌دهی
 
-Nobat یک API عمومی نوبت‌دهی است: ارائه‌دهنده‌ها و خدمت‌ها تعریف می‌شوند،
-ساعت کاری هفتگی هر ارائه‌دهنده مشخص می‌شود و مشتری‌ها می‌توانند در بازه‌های
-آزاد نوبت رزرو، لغو یا جابه‌جا کنند؛ بدون تداخل زمانی برای یک ارائه‌دهنده.
+Nobat یک سامانه عمومی نوبت‌دهی است: ارائه‌دهنده‌ها و خدمت‌ها تعریف می‌شوند،
+ساعت کاری هفتگی هر ارائه‌دهنده مشخص می‌شود و مشتری‌ها می‌توانند از صفحه فارسی
+و راست‌چین سامانه، در بازه‌های آزاد نوبت رزرو کنند؛ بدون تداخل زمانی برای
+یک ارائه‌دهنده. لغو و جابه‌جایی نیز از طریق API در دسترس است.
 
-A general-purpose appointment booking API built with FastAPI, SQLModel and
-PostgreSQL (SQLite for local development/tests).
+A general-purpose appointment booking API and Persian RTL frontend built with
+FastAPI, SQLModel and PostgreSQL (SQLite for local development/tests). The
+frontend is dependency-free vanilla HTML/CSS/JavaScript and is served by the
+same FastAPI process, so one deployment exposes both the page and the API.
 
 ## Features (v1)
 
@@ -16,10 +19,14 @@ PostgreSQL (SQLite for local development/tests).
 - Booking with overlap prevention and working-hours validation
 - Cancel / reschedule (admin API key, or the customer's phone number)
 - Appointment statuses: `booked`, `cancelled`, `completed`, `no_show`
+- Persian RTL booking frontend at `/` (service/provider, next 14 Jalali
+  days, free slots, booking summary and confirmation)
+- Simple admin UI for first-time setup and appointment status management;
+  the admin key is kept only in `sessionStorage`
 - Admin endpoints protected by an `X-API-Key` header
 - Alembic migrations, Docker Compose for development and production
 
-Not in v1: frontend, SMS/notifications, online payments, customer accounts.
+Not in v1: SMS/notifications, online payments, customer accounts.
 
 ## Quick start (local)
 
@@ -30,7 +37,11 @@ uv run fastapi dev app/main.py
 ```
 
 Without `DATABASE_URL` the app uses a local SQLite file (`nobat.db`) and
-creates tables on startup. Interactive docs: <http://127.0.0.1:8000/docs>
+creates tables on startup. Open the booking page at
+<http://127.0.0.1:8000/> and interactive API docs at
+<http://127.0.0.1:8000/docs>. On a fresh database, open the admin section
+from the page header, enter `ADMIN_API_KEY`, then create a provider, a
+service, and working hours before taking bookings.
 
 Try it:
 
@@ -95,6 +106,22 @@ Notes:
 - Overlapping a booked appointment returns HTTP 409; booking in the past or
   outside working hours returns HTTP 422.
 
+## Frontend
+
+The frontend needs no Node.js build step and calls the API on the same
+origin with relative paths:
+
+- `/` — Persian RTL booking flow and admin section
+- `/static/css/*.css` — base, booking, and admin styles
+- `/static/js/*.js` — small ES modules for the API client, formatting,
+  booking flow, admin tools, and view switching
+
+The admin key is never embedded in code or written to `localStorage`; after
+the admin enters it, the page keeps it only in `sessionStorage` for that
+browser session. Because FastAPI serves both the page and API, the existing
+Docker and single-service Vercel deployments do not need a separate frontend
+service or CORS configuration.
+
 ## Development
 
 ```bash
@@ -117,6 +144,7 @@ app/
   customers/       # customers created through booking
   appointments/    # availability, booking rules, appointment lifecycle
   common/          # shared models, schemas, pagination, persistence helpers
+  web/             # frontend router + static HTML/CSS/JS
 migrations/        # Alembic migrations
 tests/             # API and config tests
 
