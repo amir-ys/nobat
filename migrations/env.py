@@ -8,8 +8,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
-import app.models  # noqa: F401  (registers tables on the metadata)
-from app.config import get_settings
+import nobat.models  # noqa: F401  (registers tables on the metadata)
+from nobat.config import get_settings
 
 config = context.config
 if config.config_file_name is not None:

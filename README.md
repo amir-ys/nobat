@@ -33,7 +33,7 @@ Not in v1: SMS/notifications, online payments, customer accounts.
 ```bash
 uv sync
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # required for admin endpoints
-uv run fastapi dev app/main.py
+uv run fastapi dev src/nobat/main.py
 ```
 
 Without `DATABASE_URL` the app uses a local SQLite file (`nobat.db`) and
@@ -133,7 +133,7 @@ uv run ruff format .       # format
 Project layout:
 
 ```text
-app/
+src/nobat/
   main.py          # app factory, health endpoints, error handler
   config.py        # settings from environment variables
   database.py      # engine/session
@@ -145,11 +145,14 @@ app/
   appointments/    # availability, booking rules, appointment lifecycle
   common/          # shared models, schemas, pagination, persistence helpers
   web/             # frontend router + static HTML/CSS/JS
-migrations/        # Alembic migrations
+migrations/        # Alembic migrations (Alembic, not FastAPI, owns these)
 tests/             # API and config tests
 
-Each domain package keeps its own `models.py`, `schemas.py`, `service.py`,
-and thin `router.py`, so a feature can be read and changed in one place.
+Each domain package keeps its own `models.py`, `schemas.py`, `repository.py`
+(database queries/writes only), `service.py` (business rules and transaction
+boundaries), and thin `router.py`, so a feature can be read and changed in
+one place. Dependencies flow one way: router -> service -> repository ->
+models. Request schemas reject unknown fields (`extra="forbid"`).
 ```
 
 ## Production
@@ -167,6 +170,7 @@ GitHub Secrets (for the deploy workflow) and/or in the server environment
 | `POSTGRES_DB` | `db` service |
 | `DATABASE_URL` | `app` service and Alembic, e.g. `postgresql+psycopg://USER:PASSWORD@db:5432/nobat` (host `db` resolves only inside the Compose network) |
 | `ADMIN_API_KEY` | `app` service (admin endpoints; generate with `openssl rand -hex 32`) |
+| `ENVIRONMENT` | `production` hides `/docs` and `/openapi.json` unless `ENABLE_DOCS=true` |
 
 The deploy workflow must export all five (from GitHub Secrets) before
 running Compose; `IMAGE_TAG` is set by the workflow itself.
@@ -192,7 +196,7 @@ docker compose -f docker-compose.prod.yml up -d --remove-orphans
 
 Without Compose, run `uv run alembic upgrade head` against a reachable
 `DATABASE_URL` first, then
-`AUTO_CREATE_TABLES=false uv run fastapi run app/main.py --port 80`.
+`AUTO_CREATE_TABLES=false uv run fastapi run src/nobat/main.py --port 80`.
 
 > ⚠️ An earlier version of the deploy workflow contained a plaintext
 > database URL in this public repository. Rotate that database password and

@@ -15,17 +15,19 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlmodel import Session
 
-from app.appointments import booking_rules
-from app.appointments import service as appointments_service
-from app.appointments.models import AppointmentStatus
-from app.appointments.schemas import AppointmentCreate
-from app.catalog import service as catalog_service
-from app.catalog.models import Provider, Service, WorkingHours
-from app.catalog.schemas import WorkingHoursCreate
-from app.customers import service as customers_service
-from app.customers.schemas import CustomerIn
-from app.errors import ConflictError
-from app.main import create_app
+from nobat.appointments import booking_rules
+from nobat.appointments import service as appointments_service
+from nobat.appointments.models import AppointmentStatus
+from nobat.appointments.schemas import AppointmentCreate
+from nobat.catalog import repository as catalog_repository
+from nobat.catalog import service as catalog_service
+from nobat.catalog.models import Provider, Service, WorkingHours
+from nobat.catalog.schemas import WorkingHoursCreate
+from nobat.customers import repository as customers_repository
+from nobat.customers import service as customers_service
+from nobat.customers.schemas import CustomerIn
+from nobat.errors import ConflictError
+from nobat.main import create_app
 from tests.conftest import ADMIN_KEY, CatalogData, at, book, next_weekday
 
 
@@ -442,7 +444,7 @@ def test_concurrent_sqlite_working_hours_cannot_overlap(
         tmp_path, monkeypatch, "hours-race.db"
     )
     gate = _RaceGate()
-    real_blocks = catalog_service.working_blocks
+    real_blocks = catalog_repository.working_blocks
 
     def gated_blocks(
         session: Session, provider_id: int, weekday: int
@@ -451,7 +453,7 @@ def test_concurrent_sqlite_working_hours_cannot_overlap(
         gate.wait()
         return blocks
 
-    monkeypatch.setattr(catalog_service, "working_blocks", gated_blocks)
+    monkeypatch.setattr(catalog_repository, "working_blocks", gated_blocks)
     engine = app.state.engine
     payload = WorkingHoursCreate(weekday=1, start_time=time(9, 0), end_time=time(12, 0))
 
@@ -495,7 +497,7 @@ def test_customer_insert_race_reuses_winning_row(
     # Simulate losing the race: the first lookup misses (the winner was
     # not yet visible), the insert hits the unique phone constraint, and
     # the savepoint recovery must return the winning row.
-    real_lookup = customers_service._customer_by_phone
+    real_lookup = customers_repository.get_by_phone
     calls = {"count": 0}
 
     def flaky_lookup(session: Session, phone: str) -> object:
@@ -504,7 +506,7 @@ def test_customer_insert_race_reuses_winning_row(
             return None
         return real_lookup(session, phone)
 
-    monkeypatch.setattr(customers_service, "_customer_by_phone", flaky_lookup)
+    monkeypatch.setattr(customers_repository, "get_by_phone", flaky_lookup)
     with Session(engine) as session:
         recovered = customers_service.get_or_create_customer(
             session, CustomerIn(full_name="Loser", phone="+989120000000")

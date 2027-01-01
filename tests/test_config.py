@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.config import DEFAULT_DATABASE_URL, get_settings
+from nobat.config import DEFAULT_DATABASE_URL, get_settings
 
 
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.main import create_app
+from nobat.main import create_app
 
 ADMIN_KEY = "test-admin-key"
 TEHRAN = ZoneInfo("Asia/Tehran")
