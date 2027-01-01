@@ -78,6 +78,9 @@ services, manage working hours, list/get appointments and customers, and
 
 Notes:
 
+- List endpoints (`/providers`, `/services`, `/customers`,
+  `/appointments`) accept bounded pagination: `limit` defaults to 50 and
+  must be 1-100, and `offset` defaults to 0 and must be non-negative.
 - `starts_at` must be timezone-aware. Responses include UTC times plus
   provider-local times.
 - Inactive providers/services are hidden from public list *and* detail

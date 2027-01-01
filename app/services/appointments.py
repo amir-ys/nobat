@@ -182,14 +182,17 @@ def list_appointments(
     provider_id: int | None = None,
     service_id: int | None = None,
     status: AppointmentStatus | None = None,
+    limit: int,
+    offset: int,
 ) -> list[Appointment]:
-    statement = select(Appointment).order_by(Appointment.starts_at)
+    statement = select(Appointment).order_by(Appointment.starts_at, Appointment.id)
     if provider_id is not None:
         statement = statement.where(Appointment.provider_id == provider_id)
     if service_id is not None:
         statement = statement.where(Appointment.service_id == service_id)
     if status is not None:
         statement = statement.where(Appointment.status == status)
+    statement = statement.limit(limit).offset(offset)
     return list(session.exec(statement).all())
 
 

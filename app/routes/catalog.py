@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.database import SessionDep
 from app.models import Customer, Provider, Service, WorkingHours
+from app.routes.pagination import DEFAULT_PAGE_SIZE, LimitQuery, OffsetQuery
 from app.schemas import (
     CustomerOut,
     ProviderCreate,
@@ -31,9 +32,15 @@ def list_providers(
     request: Request,
     session: SessionDep,
     include_inactive: Annotated[bool, Query()] = False,
+    limit: LimitQuery = DEFAULT_PAGE_SIZE,
+    offset: OffsetQuery = 0,
 ) -> list[Provider]:
     return catalog.list_providers(
-        session, include_inactive=include_inactive, admin=is_admin(request)
+        session,
+        include_inactive=include_inactive,
+        admin=is_admin(request),
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -110,9 +117,15 @@ def list_services(
     request: Request,
     session: SessionDep,
     include_inactive: Annotated[bool, Query()] = False,
+    limit: LimitQuery = DEFAULT_PAGE_SIZE,
+    offset: OffsetQuery = 0,
 ) -> list[Service]:
     return catalog.list_services(
-        session, include_inactive=include_inactive, admin=is_admin(request)
+        session,
+        include_inactive=include_inactive,
+        admin=is_admin(request),
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -152,8 +165,12 @@ def deactivate_service(service_id: int, session: SessionDep) -> Service:
 
 
 @router.get("/customers", response_model=list[CustomerOut], dependencies=AdminOnly)
-def list_customers(session: SessionDep) -> list[Customer]:
-    return catalog.list_customers(session)
+def list_customers(
+    session: SessionDep,
+    limit: LimitQuery = DEFAULT_PAGE_SIZE,
+    offset: OffsetQuery = 0,
+) -> list[Customer]:
+    return catalog.list_customers(session, limit=limit, offset=offset)
 
 
 @router.get(

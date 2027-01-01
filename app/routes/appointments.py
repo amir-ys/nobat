@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 
 from app.database import SessionDep
 from app.models import Appointment, AppointmentStatus
+from app.routes.pagination import DEFAULT_PAGE_SIZE, LimitQuery, OffsetQuery
 from app.schemas import (
     AppointmentCancel,
     AppointmentCreate,
@@ -81,12 +82,16 @@ def list_appointments(
     provider_id: Annotated[int | None, Query()] = None,
     service_id: Annotated[int | None, Query()] = None,
     status_filter: Annotated[AppointmentStatus | None, Query(alias="status")] = None,
+    limit: LimitQuery = DEFAULT_PAGE_SIZE,
+    offset: OffsetQuery = 0,
 ) -> list[AppointmentOut]:
     found = appointments.list_appointments(
         session,
         provider_id=provider_id,
         service_id=service_id,
         status=status_filter,
+        limit=limit,
+        offset=offset,
     )
     return [AppointmentOut.from_appointment(item) for item in found]
 

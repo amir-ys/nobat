@@ -24,12 +24,15 @@ def _list_catalog[CatalogT: (Provider, Service)](
     include_inactive: bool,
     admin: bool,
     label: str,
+    limit: int,
+    offset: int,
 ) -> list[CatalogT]:
     if include_inactive and not admin:
         raise UnauthorizedError(f"Admin API key required to include inactive {label}")
     statement = select(model).order_by(model.id)
     if not include_inactive:
         statement = statement.where(model.is_active)
+    statement = statement.limit(limit).offset(offset)
     return list(session.exec(statement).all())
 
 
@@ -46,7 +49,12 @@ def _deactivate[CatalogT: (Provider, Service)](
 
 
 def list_providers(
-    session: Session, *, include_inactive: bool, admin: bool
+    session: Session,
+    *,
+    include_inactive: bool,
+    admin: bool,
+    limit: int,
+    offset: int,
 ) -> list[Provider]:
     return _list_catalog(
         session,
@@ -54,6 +62,8 @@ def list_providers(
         include_inactive=include_inactive,
         admin=admin,
         label="providers",
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -128,7 +138,12 @@ def delete_working_hours(session: Session, block_id: int) -> None:
 
 
 def list_services(
-    session: Session, *, include_inactive: bool, admin: bool
+    session: Session,
+    *,
+    include_inactive: bool,
+    admin: bool,
+    limit: int,
+    offset: int,
 ) -> list[Service]:
     return _list_catalog(
         session,
@@ -136,6 +151,8 @@ def list_services(
         include_inactive=include_inactive,
         admin=admin,
         label="services",
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -167,8 +184,9 @@ def deactivate_service(session: Session, service_id: int) -> Service:
 # Customers (created implicitly when booking; read-only here) --------------
 
 
-def list_customers(session: Session) -> list[Customer]:
-    return list(session.exec(select(Customer).order_by(Customer.id)).all())
+def list_customers(session: Session, *, limit: int, offset: int) -> list[Customer]:
+    statement = select(Customer).order_by(Customer.id).limit(limit).offset(offset)
+    return list(session.exec(statement).all())
 
 
 def get_customer(session: Session, customer_id: int) -> Customer:
