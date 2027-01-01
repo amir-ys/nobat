@@ -7,8 +7,14 @@
       name="description"
       content="رزرو آنلاین نوبت؛ خدمت، ارائه‌دهنده و زمان مناسب را انتخاب کنید."
     />
-    <meta name="theme-color" content="#0f766e" />
+    <meta name="theme-color" content="#0b3d36" />
     <title>نوبت | رزرو آنلاین</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800;900&amp;display=swap"
+    />
     <link rel="stylesheet" href="/static/css/base.css" />
     <link rel="stylesheet" href="/static/css/booking.css" />
     <link rel="stylesheet" href="/static/css/admin.css" />
@@ -55,19 +61,33 @@
 
       <section id="booking-view" aria-labelledby="booking-title">
         <div class="hero">
-          <div>
-            <p class="eyebrow">در چند قدم ساده</p>
-            <h1 id="booking-title">زمان مناسب‌تان را انتخاب کنید</h1>
+          <div class="hero-copy-block">
+            <p class="eyebrow eyebrow-light">رزرو آنلاین نوبت</p>
+            <h1 id="booking-title">وقتتان را<br />همین حالا بگیرید.</h1>
             <p class="hero-copy">
               خدمت و ارائه‌دهنده را انتخاب کنید، ساعت‌های خالی را ببینید و
-              نوبت‌تان را همان لحظه ثبت کنید.
+              بدون تماس و معطلی، نوبتتان را ثبت کنید.
             </p>
+            <ul class="hero-points" aria-label="مزیت‌های رزرو آنلاین">
+              <li>ثبت در کمتر از یک دقیقه</li>
+              <li>ساعت‌های واقعی و به‌روز</li>
+              <li>دریافت فوری شماره نوبت</li>
+            </ul>
           </div>
-          <ol class="hero-steps" aria-label="مراحل رزرو">
-            <li><span>۱</span> انتخاب خدمت</li>
-            <li><span>۲</span> انتخاب زمان</li>
-            <li><span>۳</span> ثبت مشخصات</li>
-          </ol>
+          <div class="hero-ticket" aria-hidden="true">
+            <div class="ticket-head">
+              <span>نوبت شما</span>
+              <span class="ticket-status">آماده رزرو</span>
+            </div>
+            <div class="ticket-time">۱۰:۳۰</div>
+            <p>روز و ساعت دلخواهتان را از پایین انتخاب کنید</p>
+            <div class="ticket-perforation"></div>
+            <ol class="hero-steps" aria-label="مراحل رزرو">
+              <li><span>۱</span> انتخاب خدمت</li>
+              <li><span>۲</span> انتخاب زمان</li>
+              <li><span>۳</span> ثبت مشخصات</li>
+            </ol>
+          </div>
         </div>
 
         <div id="booking-workspace" class="booking-layout">

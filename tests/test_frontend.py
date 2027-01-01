@@ -14,8 +14,12 @@ def test_root_serves_persian_rtl_booking_page(client: TestClient) -> None:
     assert "رزرو نوبت" in response.text
     assert 'src="/static/js/main.js"' in response.text
     assert 'href="/static/css/base.css"' in response.text
+    assert "family=Vazirmatn" in response.text
+    assert "display=swap" in response.text
     assert response.headers["x-content-type-options"] == "nosniff"
     assert "script-src 'self'" in response.headers["content-security-policy"]
+    assert "https://fonts.googleapis.com" in response.headers["content-security-policy"]
+    assert "https://fonts.gstatic.com" in response.headers["content-security-policy"]
 
 
 def test_frontend_assets_are_served(client: TestClient) -> None:

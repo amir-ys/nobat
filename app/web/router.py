@@ -18,9 +18,9 @@ from starlette.types import Scope
 STATIC_DIR = Path(__file__).parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
 
-# The frontend needs no third-party scripts, fonts, or images.  Restrict it
-# to same-origin resources so a future content bug cannot quietly turn the
-# booking page into a loader for external code.
+# The frontend loads no third-party scripts or images.  The only external
+# resource is the Vazirmatn font from Google Fonts, so the CSP allows that
+# stylesheet/font origin explicitly and keeps everything else same-origin.
 FRONTEND_HEADERS = {
     "Cache-Control": "no-cache",
     "Content-Security-Policy": (
@@ -31,7 +31,8 @@ FRONTEND_HEADERS = {
         "img-src 'self' data:; "
         "object-src 'none'; "
         "script-src 'self'; "
-        "style-src 'self'"
+        "style-src 'self' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com"
     ),
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
